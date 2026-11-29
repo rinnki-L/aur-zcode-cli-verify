@@ -70,7 +70,9 @@ package() {
   tar -xzf "dist/zcode/releases/${pkgver}/zcode-${pkgver}.tar.gz" -C "${_stage_dir}"
 
   install -dm755 "${pkgdir}/usr/lib" "${pkgdir}/usr/bin"
-  cp -a "${_stage_dir}/zcode" "${pkgdir}/usr/lib/zcode"
+  # --no-preserve=ownership：包内文件统一 root 属主（namcap 对 cp -a 保留构建用户
+  # 属主会逐文件报 E；安装时 pacman 本就强制 root，此处仅为消除包内脏属主）。
+  cp -a --no-preserve=ownership "${_stage_dir}/zcode" "${pkgdir}/usr/lib/zcode"
 
   # bin/zcode.mjs 自带 `#!/usr/bin/env node`，软链即可作为 /usr/bin/zcode 使用。
   ln -s /usr/lib/zcode/bin/zcode.mjs "${pkgdir}/usr/bin/zcode"
