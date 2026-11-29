@@ -1,0 +1,55 @@
+name: pkgbuild-verify
+
+# 目的：在真 Arch 容器里验证 zcode-cli 4.0.0 的 PKGBUILD 能否构建 + check() 通过。
+# 容器 = archlinux:base（周更快照，含当下仓库快照里的 nodejs/pnpm）。
+# 已知不验：aarch64（runner 只有 x86_64）。
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: archlinux:base
+    steps:
+      - name: 安装构建工具链（当前 Arch 仓库快照）
+        run: |
+          set -euo pipefail
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Su --noconfirm base-devel git nodejs pnpm namcap
+          echo "node $(node --version) / pnpm $(pnpm --version)"
+
+      - name: 检出仓库
+        uses: actions/checkout@v5
+
+      # makepkg 拒绝以 root 运行——建普通用户跑，等价于 AUR 用户日常操作。
+      - name: makepkg 构建（非 root）
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          chown -R builder:builder .
+          su builder -c "makepkg -f --noconfirm --noprogressbar"
+
+      - name: namcap lint（报告不拦门）
+        run: |
+          set +e
+          namcap PKGBUILD *.pkg.tar.zst
+          echo "namcap exit: $?（warning 不阻塞验证结论，error 再人工判）"
+
+      - name: 安装产物并冒烟（pacman -U + 运行）
+        run: |
+          set -euo pipefail
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          /usr/bin/zcode --version
+          /usr/bin/zcode-cli --version
+          /usr/bin/zcode --web --help 2>&1 | head -5
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: zcode-cli-4.0.0-x86_64
+          path: "*.pkg.tar.zst"
+          retention-days: 7
